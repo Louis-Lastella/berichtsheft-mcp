@@ -21,6 +21,7 @@ DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday")
 LOCATIONS = {"schule": "0", "betrieb": "1", "ueberbetrieblich": "2"}
 BLOCKS = {"betrieb": "monday", "themen": "tuesday", "schule": "wednesday"}
 HOURS_RE = re.compile(r"^\d{1,2}h:\d{2}min$")
+WEEK_RE = re.compile(r"^(\d{4})-W(\d{2})$", re.I)
 # headless server without X: full chromium dies on GL init ("Target closed") unless GPU is off;
 # CHROMIUM_PATH should point to Playwright's chrome-headless-shell (stable, fast)
 LAUNCH_ARGS = ["--no-sandbox", "--disable-gpu", "--use-gl=disabled", "--disable-software-rasterizer"]
@@ -28,6 +29,15 @@ LAUNCH_ARGS = ["--no-sandbox", "--disable-gpu", "--use-gl=disabled", "--disable-
 
 class LoginError(RuntimeError):
     pass
+
+
+def parse_week(week: str) -> date:
+    """Monday of ISO week 'YYYY-Www'; ValueError with a readable message otherwise."""
+    m = WEEK_RE.match(week) if isinstance(week, str) else None
+    try:
+        return date.fromisocalendar(int(m[1]), int(m[2]), 1)
+    except (TypeError, ValueError):
+        raise ValueError(f"Woche {week!r} ungültig, erwartet ISO-Woche wie '2026-W28'") from None
 
 
 def launch(p):
@@ -57,8 +67,7 @@ def _shown_monday(pg) -> date:
 
 
 def _goto_week(pg, week: str):
-    year, wk = week.upper().split("-W")
-    target = date.fromisocalendar(int(year), int(wk), 1)
+    target = parse_week(week)
     for _ in range(200):
         shown = _shown_monday(pg)
         if shown == target:
@@ -145,12 +154,15 @@ def _set_block(pg, day, rows, dry_run, log):
 
 def validate_plan(plan: dict):
     for week, blocks in plan.items():
-        date.fromisocalendar(int(week[:4]), int(week.upper().split("-W")[1]), 1)
+        parse_week(week)
         bad = set(blocks) - set(BLOCKS)
         if bad:
             raise ValueError(f"{week}: unbekannter Block {bad}, erlaubt: {list(BLOCKS)}")
         for blk, rows in blocks.items():
-            for text, hours in rows:
+            for row in rows:
+                if not (isinstance(row, (list, tuple)) and len(row) == 2 and all(isinstance(v, str) for v in row)):
+                    raise ValueError(f"{week} {blk}: Zeile {row!r} muss [Text, Zeit] sein")
+                text, hours = row
                 if not HOURS_RE.match(hours):
                     raise ValueError(f"{week} {blk}: Zeit {hours!r} nicht im Format '26h:45min'")
                 if not text.strip() and hours != "0h:00min":

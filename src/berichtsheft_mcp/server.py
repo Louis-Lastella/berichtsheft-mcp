@@ -49,6 +49,7 @@ async def fill_week(week: str, entries: dict[str, list[str]], locations: dict[st
     Nur nach ausdrücklicher Freigabe durch den Nutzer aufrufen. dry_run=True
     loggt nur ein und zeigt, was eingetragen würde.
     """
+    blok.parse_week(week)  # vor Browserstart/Login, Login-Versuche sind wegen Kontosperre heikel
     locations = locations or {}
     bad = (set(entries) | set(locations)) - set(blok.DAYS)
     if bad:
